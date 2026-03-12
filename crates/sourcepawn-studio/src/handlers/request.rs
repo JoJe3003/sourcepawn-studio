@@ -114,6 +114,29 @@ pub(crate) fn handle_goto_definition(
     )?))
 }
 
+pub(crate) fn handle_goto_declaration(
+    snap: GlobalStateSnapshot,
+    params: lsp_types::GotoDefinitionParams,
+) -> anyhow::Result<Option<lsp_types::GotoDefinitionResponse>> {
+    log::debug!("goto declaration: {:?}", params);
+    let pos = from_proto::file_position(&snap, params.text_document_position_params.clone())?;
+
+    let targets = match snap.analysis.goto_declaration(pos)? {
+        None => return Ok(None),
+        Some(it) => it,
+    };
+    let src = FileRange {
+        file_id: pos.file_id,
+        range: targets.range,
+    };
+
+    Ok(Some(to_proto::goto_definition_response(
+        &snap,
+        Some(src),
+        targets.info,
+    )?))
+}
+
 pub(crate) fn handle_references(
     snap: GlobalStateSnapshot,
     params: lsp_types::ReferenceParams,

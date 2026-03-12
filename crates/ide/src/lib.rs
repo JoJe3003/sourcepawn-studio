@@ -3,6 +3,7 @@
 mod call_hierarchy;
 mod completion;
 mod events;
+mod goto_declaration;
 mod goto_definition;
 mod hover;
 mod markup;
@@ -223,6 +224,16 @@ impl Analysis {
         file_id: FileId,
     ) -> Cancellable<Vec<Diagnostic>> {
         self.with_db(|db| ide_diagnostics::diagnostics(db, config, file_id))
+    }
+
+    /// Returns the declarations from the symbol at `position`.
+    /// For functions, this navigates to the `forward`/`native` declaration.
+    /// For other symbols, this falls back to the definition.
+    pub fn goto_declaration(
+        &self,
+        pos: FilePosition,
+    ) -> Cancellable<Option<RangeInfo<Vec<NavigationTarget>>>> {
+        self.with_db(|db| goto_declaration::goto_declaration(db, pos))
     }
 
     /// Returns the definitions from the symbol at `position`.

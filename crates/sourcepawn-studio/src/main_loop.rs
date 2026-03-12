@@ -423,6 +423,7 @@ impl GlobalState {
             .on_latency_sensitive::<lsp_request::Completion>(handlers::handle_completion)
             .on::<lsp_request::ResolveCompletionItem>(handlers::handle_resolve_completion)
             .on::<lsp_request::GotoDefinition>(handlers::handle_goto_definition)
+            .on::<lsp_request::GotoDeclaration>(handlers::handle_goto_declaration)
             .on::<lsp_request::SignatureHelpRequest>(handlers::handle_signature_help)
             .on::<lsp_request::References>(handlers::handle_references)
             .on::<lsp_request::Rename>(handlers::handle_rename)

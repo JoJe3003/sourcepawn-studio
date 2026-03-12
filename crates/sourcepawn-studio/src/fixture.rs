@@ -370,6 +370,46 @@ pub fn goto_definition(fixture: &str) -> Vec<LocationLink> {
     locations
 }
 
+pub fn goto_declaration(fixture: &str) -> Vec<LocationLink> {
+    let test_bed = TestBed::new(fixture, true).unwrap();
+    test_bed
+        .initialize(
+            serde_json::from_value(serde_json::json!({
+                "textDocument": {
+                    "declaration": {
+                        "linkSupport": true
+                    }
+                },
+                "workspace": {
+                    "configuration": true,
+                    "workspace_folders": true
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    let text_document_position = test_bed.cursor().unwrap();
+    let params = lsp_types::request::GotoDeclarationParams {
+        text_document_position_params: text_document_position,
+        work_done_progress_params: Default::default(),
+        partial_result_params: Default::default(),
+    };
+    let mut locations = match test_bed
+        .client()
+        .send_request::<lsp_types::request::GotoDeclaration>(params)
+        .unwrap()
+    {
+        Some(lsp_types::GotoDefinitionResponse::Link(locations)) => locations,
+        _ => unreachable!("Expected a link response."),
+    };
+
+    locations.iter_mut().for_each(|location| {
+        test_bed.anonymize_uri(&mut location.target_uri);
+    });
+
+    locations
+}
+
 pub fn complete(fixture: &str, trigger_character: Option<String>) -> Vec<CompletionItem> {
     let test_bed = TestBed::new(fixture, true).unwrap();
     test_bed
