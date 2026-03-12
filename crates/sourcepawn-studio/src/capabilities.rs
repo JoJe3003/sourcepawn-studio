@@ -82,6 +82,7 @@ pub fn server_capabilities(config: &Config) -> ServerCapabilities {
                 work_done_progress: None,
             },
         })),
+        workspace_symbol_provider: Some(OneOf::Left(true)),
         call_hierarchy_provider: Some(CallHierarchyServerCapability::Options(
             CallHierarchyOptions {
                 work_done_progress_options: WorkDoneProgressOptions {

@@ -159,6 +159,28 @@ pub(crate) fn handle_symbol(
     )))
 }
 
+pub(crate) fn handle_workspace_symbol(
+    snap: GlobalStateSnapshot,
+    params: lsp_types::WorkspaceSymbolParams,
+) -> anyhow::Result<Option<lsp_types::WorkspaceSymbolResponse>> {
+    let query = params.query;
+    if query.len() < 2 {
+        return Ok(None);
+    }
+    let query_lower = query.to_lowercase();
+    let index = snap.symbol_index.read();
+    let matches: Vec<_> = index
+        .iter()
+        .filter(|s| s.name_lowercase.contains(&query_lower))
+        .take(128)
+        .collect();
+    if matches.is_empty() {
+        return Ok(None);
+    }
+    let res = to_proto::workspace_symbols(&snap, &matches);
+    Ok(Some(lsp_types::WorkspaceSymbolResponse::Flat(res)))
+}
+
 pub(crate) fn handle_hover(
     snap: GlobalStateSnapshot,
     params: lsp_types::HoverParams,

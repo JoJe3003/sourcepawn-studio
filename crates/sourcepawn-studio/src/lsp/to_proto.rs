@@ -380,15 +380,9 @@ pub(crate) fn document_symbols(
         .collect_vec()
 }
 
-fn document_symbol(
-    idx: &SymbolId,
-    symbols: &Symbols,
-    line_index: &LineIndex,
-) -> Option<lsp_types::DocumentSymbol> {
+fn symbol_kind(kind: SymbolKind) -> lsp_types::SymbolKind {
     use lsp_types::SymbolKind as SK;
-
-    let symbol = &symbols[idx];
-    let kind = match symbol.kind() {
+    match kind {
         SymbolKind::Macro => SK::CONSTANT,
         SymbolKind::Function => SK::FUNCTION,
         SymbolKind::Native => SK::FUNCTION,
@@ -407,7 +401,16 @@ fn document_symbol(
         SymbolKind::Enum => SK::ENUM,
         SymbolKind::Variant => SK::ENUM_MEMBER,
         SymbolKind::Global | SymbolKind::Local => SK::VARIABLE,
-    };
+    }
+}
+
+fn document_symbol(
+    idx: &SymbolId,
+    symbols: &Symbols,
+    line_index: &LineIndex,
+) -> Option<lsp_types::DocumentSymbol> {
+    let symbol = &symbols[idx];
+    let kind = symbol_kind(symbol.kind());
     let full_range = line_index.try_range(symbol.full_range())?;
     #[allow(deprecated)]
     let symbol = lsp_types::DocumentSymbol {
@@ -443,6 +446,35 @@ fn document_symbol(
     };
 
     symbol.into()
+}
+
+#[allow(deprecated)]
+pub(crate) fn workspace_symbols(
+    snap: &GlobalStateSnapshot,
+    symbols: &[&crate::symbol_index::IndexedSymbol],
+) -> Vec<lsp_types::SymbolInformation> {
+    symbols
+        .iter()
+        .flat_map(|ws| {
+            let line_index = snap.file_line_index(ws.file_id).ok()?;
+            let range = line_index.try_range(ws.focus_range.unwrap_or(ws.full_range))?;
+            Some(lsp_types::SymbolInformation {
+                name: ws.name.clone(),
+                kind: symbol_kind(ws.kind),
+                tags: if ws.deprecated {
+                    Some(vec![lsp_types::SymbolTag::DEPRECATED])
+                } else {
+                    None
+                },
+                deprecated: None,
+                location: lsp_types::Location {
+                    uri: url(snap, ws.file_id),
+                    range,
+                },
+                container_name: ws.container_name.clone(),
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn call_hierarchy_outgoing(

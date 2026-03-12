@@ -27,6 +27,7 @@ use crate::{
     main_loop::Task,
     mem_docs::MemDocs,
     op_queue::OpQueue,
+    symbol_index::IndexedSymbol,
     task_pool::TaskPool,
 };
 
@@ -87,6 +88,9 @@ pub struct GlobalState {
 
     // op queues
     pub(crate) prime_caches_queue: OpQueue,
+
+    // symbol index
+    pub(crate) symbol_index: Arc<RwLock<Vec<IndexedSymbol>>>,
 }
 
 impl GlobalState {
@@ -143,6 +147,8 @@ impl GlobalState {
             vfs_progress_n_done: 0,
 
             prime_caches_queue: Default::default(),
+
+            symbol_index: Arc::new(RwLock::new(Vec::new())),
         }
     }
 
@@ -154,6 +160,7 @@ impl GlobalState {
             semantic_tokens_cache: Arc::clone(&self.semantic_tokens_cache),
             flycheck: self.flycheck.clone(),
             vfs: Arc::clone(&self.vfs),
+            symbol_index: Arc::clone(&self.symbol_index),
         }
     }
 
@@ -376,6 +383,7 @@ pub(crate) struct GlobalStateSnapshot {
     pub(crate) semantic_tokens_cache: Arc<Mutex<FxHashMap<Url, SemanticTokens>>>,
     pub(crate) flycheck: Arc<FxHashMap<FileId, FlycheckHandle>>,
     vfs: Arc<RwLock<(vfs::Vfs, IntMap<FileId, LineEndings>)>>,
+    pub(crate) symbol_index: Arc<RwLock<Vec<IndexedSymbol>>>,
 }
 
 impl std::panic::UnwindSafe for GlobalStateSnapshot {}

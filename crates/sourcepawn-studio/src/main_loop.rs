@@ -42,6 +42,7 @@ pub(crate) enum Task {
     Retry(lsp_server::Request),
     Diagnostics(Vec<(FileId, Vec<lsp_types::Diagnostic>)>),
     PrimeCaches(PrimeCachesProgress),
+    SymbolIndex(Vec<crate::symbol_index::IndexedSymbol>),
 }
 
 #[derive(Debug)]
@@ -360,6 +361,18 @@ impl GlobalState {
             });
     }
 
+    fn rebuild_symbol_index(&mut self) {
+        self.task_pool
+            .handle
+            .spawn(ThreadIntent::Worker, {
+                let snapshot = self.snapshot();
+                move || {
+                    let symbols = crate::symbol_index::build_symbol_index(&snapshot.analysis);
+                    Task::SymbolIndex(symbols)
+                }
+            });
+    }
+
     /// Registers and handles a request. This should only be called once per incoming request.
     fn on_new_request(&mut self, request_received: Instant, req: lsp_server::Request) {
         self.register_request(&req, request_received);
@@ -414,6 +427,7 @@ impl GlobalState {
             .on::<lsp_request::References>(handlers::handle_references)
             .on::<lsp_request::Rename>(handlers::handle_rename)
             .on::<lsp_request::DocumentSymbolRequest>(handlers::handle_symbol)
+            .on::<lsp_request::WorkspaceSymbolRequest>(handlers::handle_workspace_symbol)
             .on::<lsp_request::CallHierarchyPrepare>(handlers::handle_call_hierarchy_prepare)
             .on::<lsp_request::CallHierarchyIncomingCalls>(handlers::handle_call_hierarchy_incoming)
             .on::<lsp_request::CallHierarchyOutgoingCalls>(handlers::handle_call_hierarchy_outgoing)
@@ -597,6 +611,9 @@ impl GlobalState {
                         .set_native_diagnostics(file_id, diagnostics)
                 }
             }
+            Task::SymbolIndex(symbols) => {
+                *self.symbol_index.write() = symbols;
+            }
             Task::PrimeCaches(progress) => match progress {
                 PrimeCachesProgress::Begin => prime_caches_progress.push(progress),
                 PrimeCachesProgress::Report(_) => {
@@ -723,6 +740,10 @@ impl GlobalState {
                 //     self.send_request::<lsp_types::request::InlayHintRefreshRequest>((), |_, _| ());
                 //     self.send_hint_refresh_query = false;
                 // }
+            }
+
+            if !was_quiescent || state_changed || memdocs_added_or_removed {
+                self.rebuild_symbol_index();
             }
 
             let update_diagnostics = (!was_quiescent || state_changed || memdocs_added_or_removed)

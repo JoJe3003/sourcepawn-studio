@@ -113,6 +113,11 @@ pub struct Analysis {
 }
 
 impl Analysis {
+    /// Returns all known files and their extensions.
+    pub fn known_files(&self) -> Cancellable<Vec<(FileId, FileExtension)>> {
+        self.with_db(|db| db.known_files())
+    }
+
     /// Gets the text of the source file.
     pub fn file_text(&self, file_id: FileId) -> Cancellable<Arc<str>> {
         self.with_db(|db| db.file_text(file_id))

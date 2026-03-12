@@ -14,6 +14,7 @@ mod mem_docs;
 mod op_queue;
 mod progress;
 mod reload;
+mod symbol_index;
 mod task_pool;
 mod version;
 
