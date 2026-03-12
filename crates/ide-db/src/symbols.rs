@@ -263,13 +263,13 @@ impl<'a> SymbolsBuilder<'a> {
         let symbol = Symbol::try_new(
             name,
             None,
-            SymbolKind::Property,
+            SymbolKind::Enum,
             self.s_range_to_u_range(&node.range()),
             name_node.map(|node| self.s_range_to_u_range(&node.range())),
             children,
             self.is_deprecated(node),
         )?;
-        self.alloc(symbol).into()
+        self.alloc_top(symbol).into()
     }
 
     fn alloc_variable_declaration(&mut self, node: &Node) -> Option<SymbolId> {
