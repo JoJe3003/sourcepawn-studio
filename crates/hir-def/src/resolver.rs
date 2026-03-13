@@ -256,7 +256,7 @@ impl Resolver {
     }
 }
 
-fn to_valuens(entry: FileDefId, file_id: FileId) -> Option<ValueNs> {
+pub fn to_valuens(entry: FileDefId, file_id: FileId) -> Option<ValueNs> {
     match (entry, file_id) {
         (FileDefId::FunctionId(it), file_id) => {
             let mut fn_ids: SmallVec<[InFile<FunctionId>; 1]> = SmallVec::new();

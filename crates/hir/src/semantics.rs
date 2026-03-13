@@ -2,10 +2,10 @@
 
 use std::{cell::RefCell, fmt, ops, sync::Arc};
 
-use base_db::{is_field_receiver_node, is_name_node, FilePosition, FileRange, Tree};
+use base_db::{is_field_receiver_node, is_name_node, FileExtension, FilePosition, FileRange, Tree};
 use hir_def::{
     resolve_include_node,
-    resolver::{global_resolver, HasResolver, ValueNs},
+    resolver::{global_resolver, to_valuens, HasResolver, ValueNs},
     FileDefId, FunctionId, InFile, Name, NodePtr, PropertyItem,
 };
 use itertools::Itertools;
@@ -635,6 +635,45 @@ impl<DB: HirDatabase> Semantics<'_, DB> {
             .into_iter()
             .flat_map(DefResolution::try_from)
             .collect_vec()
+    }
+
+    /// Returns definitions from all known `.inc` files that are NOT already
+    /// in the current file's include subgraph. Each entry is `(def, origin_file_id)`.
+    pub fn defs_from_unimported_files(
+        &self,
+        file_id: FileId,
+    ) -> Vec<(DefResolution, FileId)> {
+        use fxhash::FxHashSet;
+
+        let in_scope_file_ids: FxHashSet<FileId> = self
+            .db
+            .projet_subgraph(file_id)
+            .map(|sg| sg.file_ids())
+            .unwrap_or_default();
+
+        let all_files = self.db.known_files();
+        let mut result = Vec::new();
+
+        for (fid, ext) in all_files {
+            // Only auto-import from .inc files
+            if ext != FileExtension::Inc {
+                continue;
+            }
+            // Skip files already in scope
+            if in_scope_file_ids.contains(&fid) {
+                continue;
+            }
+            let def_map = self.db.file_def_map(fid);
+            for file_def_id in def_map.declarations() {
+                if let Some(valuens) = to_valuens(*file_def_id, fid) {
+                    if let Some(def) = DefResolution::try_from(valuens) {
+                        result.push((def, fid));
+                    }
+                }
+            }
+        }
+
+        result
     }
 
     pub fn defs_in_function_scope(
