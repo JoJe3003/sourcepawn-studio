@@ -5,10 +5,12 @@ mod item;
 
 use std::panic::AssertUnwindSafe;
 
-use base_db::FilePosition;
+use base_db::{FilePosition, SourceDatabase};
+use fxhash::FxHashSet;
 use hir::{DefResolution, Field, Function, HasSource, LocalDef, Property, Semantics};
 use hir_def::{DefDatabase, FieldId, FunctionKind};
 use ide_db::{Documentation, RootDatabase, SymbolKind};
+use line_index::TextSize;
 pub use item::{CompletionItem, CompletionKind};
 use itertools::Itertools;
 use lazy_static::lazy_static;
@@ -21,6 +23,7 @@ use syntax::TSKind;
 use vfs::FileId;
 
 use crate::{
+    auto_import,
     completion::{
         defaults::get_default_completions,
         documentation::{get_doc_completion, is_documentation_start},
@@ -36,6 +39,7 @@ pub fn completions(
     trigger_character: Option<char>,
     include_directories: Vec<AbsPathBuf>,
     file_id_to_url: AssertUnwindSafe<&dyn Fn(FileId) -> Url>,
+    file_id_to_path: AssertUnwindSafe<&dyn Fn(FileId) -> Option<String>>,
     events_game_name: Option<&str>,
 ) -> Option<Vec<CompletionItem>> {
     let sema = &Semantics::new(db);
@@ -162,6 +166,7 @@ pub fn completions(
     }
     let mut add_defaults = false;
     let mut local_context = true;
+    let mut should_auto_import = false;
 
     log::debug!("completion container kind: {:?}", container.kind());
     log::debug!("completion node: {:?}", node.kind());
@@ -177,6 +182,7 @@ pub fn completions(
             if !is_triggered_by_scope_or_field_access(trigger_character) =>
         {
             add_defaults = true;
+            should_auto_import = true;
             if let Some(res) = in_function_completion(container, tree, sema, pos) {
                 res
             } else {
@@ -210,6 +216,7 @@ pub fn completions(
         TSKind::comment | TSKind::string_literal => return None,
         _ if !is_triggered_by_scope_or_field_access(trigger_character) => {
             local_context = false;
+            should_auto_import = true;
             sema.defs_in_scope(pos.file_id)
                 .into_iter()
                 .filter(|it| !matches!(it, DefResolution::Local(_)))
@@ -458,6 +465,110 @@ pub fn completions(
 
     if add_defaults {
         res.extend(get_default_completions(local_context));
+    }
+
+    // Auto-import completions from unimported files.
+    if should_auto_import {
+        let in_scope_names: FxHashSet<SmolStr> =
+            res.iter().map(|it| it.label.clone()).collect();
+
+        // Use raw (user-visible) source for insertion point.
+        let raw_source = sema.file_text(pos.file_id);
+        let insertion_range = auto_import::find_include_insertion_point(&raw_source);
+        let at_top = insertion_range.start() == TextSize::from(0);
+
+        let current_file_path = file_id_to_path(pos.file_id);
+
+        // Get the set of already-included file ids to avoid duplicate #include.
+        let already_included: FxHashSet<FileId> = db
+            .file_includes(pos.file_id)
+            .0
+            .iter()
+            .map(|inc| inc.file_id())
+            .collect();
+
+        for (def, origin_file_id) in sema.defs_from_unimported_files(pos.file_id) {
+            // Skip types that don't make sense for auto-import.
+            if matches!(
+                &def,
+                DefResolution::Local(_)
+                    | DefResolution::Field(_)
+                    | DefResolution::StructField(_)
+                    | DefResolution::Property(_)
+                    | DefResolution::File(_)
+            ) {
+                continue;
+            }
+
+            let Some(name) = def.name(db) else {
+                continue;
+            };
+            let name_str: SmolStr = name.to_string().into();
+
+            // Skip if already in scope.
+            if in_scope_names.contains(&name_str) {
+                continue;
+            }
+
+            // Skip if the file is already included (would be a duplicate #include).
+            if already_included.contains(&origin_file_id) {
+                continue;
+            }
+
+            // Compute include path.
+            let Some(ref cur_path) = current_file_path else {
+                continue;
+            };
+            let Some(target_path) = file_id_to_path(origin_file_id) else {
+                continue;
+            };
+            let Some(include_path) = auto_import::compute_include_path(
+                &target_path,
+                cur_path,
+                &include_directories,
+            ) else {
+                continue;
+            };
+
+            let include_text = auto_import::build_include_text(&include_path, at_top);
+            let detail_text = if include_path.chevron {
+                format!("Auto import <{}>", include_path.path)
+            } else {
+                format!("Auto import \"{}\"", include_path.path)
+            };
+
+            let kind = match &def {
+                DefResolution::Function(it) => {
+                    let data = db.function_data(it.id());
+                    match data.kind {
+                        FunctionKind::Forward => SymbolKind::Forward.into(),
+                        FunctionKind::Native => SymbolKind::Native.into(),
+                        _ => SymbolKind::Function.into(),
+                    }
+                }
+                DefResolution::Macro(_) => SymbolKind::Macro.into(),
+                DefResolution::EnumStruct(_) => SymbolKind::EnumStruct.into(),
+                DefResolution::Methodmap(_) => SymbolKind::Methodmap.into(),
+                DefResolution::Enum(_) => SymbolKind::Enum.into(),
+                DefResolution::Variant(_) => SymbolKind::Variant.into(),
+                DefResolution::Typedef(_) => SymbolKind::Typedef.into(),
+                DefResolution::Typeset(_) => SymbolKind::Typeset.into(),
+                DefResolution::Functag(_) => SymbolKind::Functag.into(),
+                DefResolution::Funcenum(_) => SymbolKind::Funcenum.into(),
+                DefResolution::Struct(_) => SymbolKind::Struct.into(),
+                DefResolution::Global(_) => SymbolKind::Global.into(),
+                _ => continue,
+            };
+
+            res.push(CompletionItem {
+                label: name_str,
+                kind,
+                detail: Some(detail_text),
+                data: Some(def),
+                additional_text_edits: vec![(insertion_range, include_text)],
+                ..Default::default()
+            });
+        }
     }
 
     res.into()

@@ -283,6 +283,7 @@ impl Analysis {
         trigger_character: Option<char>,
         include_directories: Vec<AbsPathBuf>,
         file_id_to_url: AssertUnwindSafe<&dyn Fn(FileId) -> Url>,
+        file_id_to_path: AssertUnwindSafe<&dyn Fn(FileId) -> Option<String>>,
         events_game_name: Option<&str>,
     ) -> Cancellable<Option<Vec<CompletionItem>>> {
         self.with_db(|db| {
@@ -292,6 +293,7 @@ impl Analysis {
                 trigger_character,
                 include_directories,
                 file_id_to_url,
+                file_id_to_path,
                 events_game_name,
             )
         })

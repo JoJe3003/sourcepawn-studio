@@ -35,6 +35,10 @@ pub struct CompletionItem {
 
     pub text_edit: Option<(TextRange, String)>,
 
+    /// Additional text edits to apply when this completion is accepted.
+    /// Used for auto-import: inserts `#include` directives.
+    pub additional_text_edits: Vec<(TextRange, String)>,
+
     pub data: Option<DefResolution>,
 }
 

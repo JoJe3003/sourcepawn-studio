@@ -57,6 +57,14 @@ pub(crate) fn handle_completion(
     let file_id_to_url = &|id: FileId| snap.file_id_to_url(id);
     let file_id_to_url: AssertUnwindSafe<&dyn Fn(FileId) -> Url> = AssertUnwindSafe(file_id_to_url);
 
+    let file_id_to_path = &|id: FileId| -> Option<String> {
+        let vfs = snap.vfs_read();
+        let path = vfs.file_path(id);
+        path.as_path()?.as_ref().to_str().map(|s| s.to_string())
+    };
+    let file_id_to_path: AssertUnwindSafe<&dyn Fn(FileId) -> Option<String>> =
+        AssertUnwindSafe(file_id_to_path);
+
     let include_directories = snap.config.include_directories();
 
     if let Some(completions) = snap.analysis.completions(
@@ -64,6 +72,7 @@ pub(crate) fn handle_completion(
         trigger_character,
         include_directories,
         file_id_to_url,
+        file_id_to_path,
         snap.config.events_game_name(),
     )? {
         return Ok(Some(lsp_types::CompletionResponse::Array(
@@ -71,16 +80,21 @@ pub(crate) fn handle_completion(
                 .into_iter()
                 .map(|item| {
                     let kind = item.kind;
+                    let is_auto_import = !item.additional_text_edits.is_empty();
                     let mut c_item = to_proto::completion_item(&line_index, item);
-                    match kind {
-                        CompletionKind::SymbolKind(SymbolKind::Local)
-                        | CompletionKind::SymbolKind(SymbolKind::Global) => {
-                            c_item.sort_text = Some("0".to_string())
+                    if is_auto_import {
+                        c_item.sort_text = Some("2".to_string());
+                    } else {
+                        match kind {
+                            CompletionKind::SymbolKind(SymbolKind::Local)
+                            | CompletionKind::SymbolKind(SymbolKind::Global) => {
+                                c_item.sort_text = Some("0".to_string())
+                            }
+                            CompletionKind::SymbolKind(SymbolKind::Function) => {
+                                c_item.sort_text = Some("0.1".to_string())
+                            }
+                            _ => (),
                         }
-                        CompletionKind::SymbolKind(SymbolKind::Function) => {
-                            c_item.sort_text = Some("0.1".to_string())
-                        }
-                        _ => (),
                     }
                     c_item
                 })

@@ -278,6 +278,18 @@ pub(crate) fn completion_item(
         detail: item.detail.map(|it| it.to_string()),
         documentation: item.documentation.map(Into::into),
         data: item.data.and_then(|it| serde_json::to_value(it).ok()),
+        additional_text_edits: if item.additional_text_edits.is_empty() {
+            None
+        } else {
+            Some(
+                item.additional_text_edits
+                    .into_iter()
+                    .map(|(range, new_text)| {
+                        TextEdit::new(line_index.range(range), new_text)
+                    })
+                    .collect(),
+            )
+        },
         ..Default::default()
     }
 }
