@@ -1,5 +1,6 @@
 //! base_db defines basic database traits. The concrete DB is defined by ide.
 
+pub mod auto_import;
 mod call_hierarchy;
 mod completion;
 mod events;
