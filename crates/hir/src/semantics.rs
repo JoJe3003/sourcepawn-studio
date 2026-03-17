@@ -332,8 +332,7 @@ impl<DB: HirDatabase> Semantics<'_, DB> {
         let text = node.utf8_text(source.as_ref().as_bytes()).ok()?;
         match resolver.resolve_ident(text)? {
             ValueNs::FunctionId(ids) => ids
-                .iter()
-                .find(|id| file_id == id.file_id)
+                .first()
                 .map(|id| id.value)
                 .map(Function::from)
                 .map(DefResolution::Function),
