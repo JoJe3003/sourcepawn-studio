@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use line_index::{TextRange, TextSize};
 use paths::AbsPathBuf;
@@ -25,18 +25,11 @@ pub fn compute_include_path(
     let current = Path::new(current_file_path);
 
     // Try each configured include directory (produces chevron includes).
+    // Check `dir/include/` before `dir/` so that targets under a nested
+    // `include/` subdirectory get the shorter path (e.g. `<string>` instead
+    // of `<include/string>`).
     for dir in include_directories {
         let dir_path: &Path = dir.as_ref();
-        if let Ok(rel) = target.strip_prefix(dir_path) {
-            let rel_str = rel.to_str()?;
-            return Some(IncludePath {
-                path: strip_inc_extension(rel_str),
-                chevron: true,
-            });
-        }
-        // Also try with an `include/` subdirectory, since many setups have
-        // `includeDirectories` pointing to the scripting root while includes
-        // live in `scripting/include/`.
         let dir_with_include = dir_path.join("include");
         if let Ok(rel) = target.strip_prefix(&dir_with_include) {
             let rel_str = rel.to_str()?;
@@ -45,9 +38,34 @@ pub fn compute_include_path(
                 chevron: true,
             });
         }
+        if let Ok(rel) = target.strip_prefix(dir_path) {
+            let rel_str = rel.to_str()?;
+            return Some(IncludePath {
+                path: strip_inc_extension(rel_str),
+                chevron: true,
+            });
+        }
     }
 
-    // Fallback: compute a path relative to the current file (produces quote includes).
+    // Fallback: if the target lives under an `include/` directory, use the
+    // portion after that component with chevron syntax.  This matches the
+    // SourcePawn convention where `include/` dirs are on the compiler search
+    // path.
+    for (i, component) in target.components().enumerate() {
+        if component.as_os_str() == "include" {
+            let after_include: PathBuf = target.components().skip(i + 1).collect();
+            if let Some(rel_str) = after_include.to_str() {
+                if !rel_str.is_empty() {
+                    return Some(IncludePath {
+                        path: strip_inc_extension(rel_str),
+                        chevron: true,
+                    });
+                }
+            }
+        }
+    }
+
+    // Last resort: compute a path relative to the current file (quote includes).
     let current_dir = current.parent()?;
     if let Ok(rel) = target.strip_prefix(current_dir) {
         let rel_str = rel.to_str()?;
@@ -90,19 +108,11 @@ pub fn find_include_insertion_point(source: &str) -> TextRange {
 }
 
 /// Build the full `#include` directive text to insert.
-pub fn build_include_text(include_path: &IncludePath, at_top: bool) -> String {
-    let directive = if include_path.chevron {
-        format!("#include <{}>", include_path.path)
+pub fn build_include_text(include_path: &IncludePath, _at_top: bool) -> String {
+    if include_path.chevron {
+        format!("#include <{}>\n", include_path.path)
     } else {
-        format!("#include \"{}\"", include_path.path)
-    };
-
-    if at_top {
-        // Inserting at top of file — add newline after.
-        format!("{}\n", directive)
-    } else {
-        // Inserting after existing includes — add newline before.
-        format!("\n{}", directive)
+        format!("#include \"{}\"\n", include_path.path)
     }
 }
 
@@ -148,6 +158,20 @@ mod tests {
     }
 
     #[test]
+    fn test_compute_include_path_chevron_from_root() {
+        // includeDirectories points to the scripting root, includes live in scripting/include/.
+        let dirs = vec![AbsPathBuf::try_from("/scripting").unwrap()];
+        let result = compute_include_path(
+            "/scripting/include/string.inc",
+            "/scripting/myplugin.sp",
+            &dirs,
+        )
+        .unwrap();
+        assert_eq!(result.path, "string");
+        assert!(result.chevron);
+    }
+
+    #[test]
     fn test_compute_include_path_nested_chevron() {
         let dirs = vec![AbsPathBuf::try_from("/scripting/include").unwrap()];
         let result = compute_include_path(
@@ -174,6 +198,34 @@ mod tests {
     }
 
     #[test]
+    fn test_compute_include_path_no_dirs_include_fallback() {
+        // No configured include directories — should detect the `include/`
+        // ancestor component and produce a chevron include.
+        let dirs: Vec<AbsPathBuf> = vec![];
+        let result = compute_include_path(
+            "/cstrike/addons/sourcemod/scripting/include/string.inc",
+            "/cstrike/addons/sourcemod/scripting/myplugin.sp",
+            &dirs,
+        )
+        .unwrap();
+        assert_eq!(result.path, "string");
+        assert!(result.chevron);
+    }
+
+    #[test]
+    fn test_compute_include_path_no_dirs_nested_include_fallback() {
+        let dirs: Vec<AbsPathBuf> = vec![];
+        let result = compute_include_path(
+            "/cstrike/addons/sourcemod/scripting/include/sdktools/trace.inc",
+            "/cstrike/addons/sourcemod/scripting/myplugin.sp",
+            &dirs,
+        )
+        .unwrap();
+        assert_eq!(result.path, "sdktools/trace");
+        assert!(result.chevron);
+    }
+
+    #[test]
     fn test_find_insertion_after_includes() {
         let source = "#include <sourcemod>\n#include <sdktools>\n\npublic void OnPluginStart()\n";
         let range = find_include_insertion_point(source);
@@ -193,7 +245,7 @@ mod tests {
             path: "sdktools".to_string(),
             chevron: true,
         };
-        assert_eq!(build_include_text(&path, false), "\n#include <sdktools>");
+        assert_eq!(build_include_text(&path, false), "#include <sdktools>\n");
         assert_eq!(build_include_text(&path, true), "#include <sdktools>\n");
     }
 }
