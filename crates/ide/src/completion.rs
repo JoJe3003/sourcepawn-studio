@@ -561,13 +561,90 @@ pub fn completions(
             };
 
             res.push(CompletionItem {
-                label: name_str,
+                label: name_str.clone(),
                 kind,
-                detail: Some(detail_text),
-                data: Some(def),
-                additional_text_edits: vec![(insertion_range, include_text)],
+                detail: Some(detail_text.clone()),
+                data: Some(def.clone()),
+                additional_text_edits: vec![(insertion_range, include_text.clone())],
                 ..Default::default()
             });
+
+            // Also emit snippet completions for types that support them,
+            // same as the in-scope path, but only in a global context.
+            if !local_context {
+                let snippet_items: Vec<CompletionItem> = match &def {
+                    DefResolution::Function(it) => {
+                        let data = db.function_data(it.id());
+                        if matches!(data.kind, FunctionKind::Forward) {
+                            vec![CompletionItem {
+                                label: name_str,
+                                kind: CompletionKind::Snippet,
+                                detail: Some(detail_text),
+                                data: Some(def),
+                                deprecated: data.deprecated,
+                                additional_text_edits: vec![(insertion_range, include_text)],
+                                ..Default::default()
+                            }]
+                        } else {
+                            vec![]
+                        }
+                    }
+                    DefResolution::Typedef(it) => {
+                        vec![CompletionItem {
+                            label: name_str,
+                            kind: CompletionKind::Snippet,
+                            detail: Some(detail_text),
+                            data: Some(def.clone()),
+                            deprecated: it.is_deprecated(db),
+                            additional_text_edits: vec![(insertion_range, include_text)],
+                            ..Default::default()
+                        }]
+                    }
+                    DefResolution::Typeset(it) => it
+                        .children(db)
+                        .into_iter()
+                        .map(|child| CompletionItem {
+                            label: name_str.clone(),
+                            kind: CompletionKind::Snippet,
+                            detail: Some(detail_text.clone()),
+                            data: Some(child.into()),
+                            deprecated: child.is_deprecated(db),
+                            additional_text_edits: vec![
+                                (insertion_range, include_text.clone()),
+                            ],
+                            ..Default::default()
+                        })
+                        .collect(),
+                    DefResolution::Functag(it) => {
+                        vec![CompletionItem {
+                            label: name_str,
+                            kind: CompletionKind::Snippet,
+                            detail: Some(detail_text),
+                            data: Some(def.clone()),
+                            deprecated: it.is_deprecated(db),
+                            additional_text_edits: vec![(insertion_range, include_text)],
+                            ..Default::default()
+                        }]
+                    }
+                    DefResolution::Funcenum(it) => it
+                        .children(db)
+                        .into_iter()
+                        .map(|child| CompletionItem {
+                            label: name_str.clone(),
+                            kind: CompletionKind::Snippet,
+                            detail: Some(detail_text.clone()),
+                            data: Some(child.into()),
+                            deprecated: child.is_deprecated(db),
+                            additional_text_edits: vec![
+                                (insertion_range, include_text.clone()),
+                            ],
+                            ..Default::default()
+                        })
+                        .collect(),
+                    _ => vec![],
+                };
+                res.extend(snippet_items);
+            }
         }
     }
 
